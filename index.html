@@ -40,12 +40,14 @@
   <div class="sub">Live QR Scanner &bull; Mon 21 Dec 2026 &bull; Four Season Banquet B</div>
 
   <div class="card" id="pinCard">
-    <label>Gate PIN (ask Salman — do not share it)</label>
+    <label>Gate username</label>
+    <input id="gateUser" type="text" placeholder="it2024" autocomplete="off" style="text-transform:none">
+    <label style="margin-top:12px">Gate PIN (ask Salman — do not share it)</label>
     <input id="pin" type="password" inputmode="numeric" placeholder="4-digit PIN" autocomplete="off">
     <label style="margin-top:12px">Your name (gate staff)</label>
     <input id="staff" type="text" placeholder="e.g. Ibraheem" autocomplete="off" style="text-transform:none">
     <button class="gold" onclick="unlock()">Unlock gate check</button>
-    <div class="hint">PIN is checked on the server. It is not saved anywhere except this phone's session.</div>
+    <div class="hint">Username and PIN are checked on the server. They are not saved anywhere except this phone's session.</div>
   </div>
 
   <div id="app" class="hidden">
@@ -95,7 +97,7 @@
 
 <script>
 var API = 'https://script.google.com/macros/s/AKfycbyCTkcE5NbGUHobsITIg7JaHlJappMLsFzPHjInSrqam7PBeqT-ikZNOsfCn4W9SchA/exec';
-var pin = '', staff = '', scanner = null, scanning = false, busy = false, autoTimer = null;
+var pin = '', user = '', staff = '', scanner = null, scanning = false, busy = false, autoTimer = null;
 
 function api(action, params) {
   var q = new URLSearchParams(Object.assign({ action: action }, params || {}));
@@ -104,15 +106,16 @@ function api(action, params) {
 }
 
 function unlock() {
+  user = document.getElementById('gateUser').value.trim();
   pin = document.getElementById('pin').value.trim();
   staff = document.getElementById('staff').value.trim() || 'gate';
-  if (!pin) { alert('Enter the gate PIN.'); return; }
-  api('checkPin', { pin: pin }).then(function (r) {
+  if (!user || !pin) { alert('Enter the gate username and PIN.'); return; }
+  api('checkPin', { user: user, pin: pin }).then(function (r) {
     if (r && r.ok) {
       document.getElementById('pinCard').classList.add('hidden');
       document.getElementById('app').classList.remove('hidden');
       refresh();
-    } else alert('Wrong PIN.');
+    } else alert('Wrong username or PIN.');
   }).catch(function (e) { alert(e.message); });
 }
 
@@ -137,7 +140,7 @@ function showResult(r) {
 
 function verify(value) {
   if (busy) return; busy = true;
-  api('verify', { input: value, staff: staff, pin: pin }).then(function (r) {
+  api('verify', { input: value, staff: staff, user: user, pin: pin }).then(function (r) {
     busy = false; showResult(r);
   }).catch(function (e) { busy = false; alert(e.message); });
 }
@@ -230,7 +233,7 @@ function resetOne() {
   var v = document.getElementById('resetSerial').value.trim();
   if (!v) { alert('Type the serial to reset.'); return; }
   if (!confirm('Reset ' + v + ' so it can be used again?')) return;
-  api('reset', { serial: v, pin: pin }).then(function (r) { alert(r.message); refresh(); })
+  api('reset', { serial: v, user: user, pin: pin }).then(function (r) { alert(r.message); refresh(); })
     .catch(function (e) { alert(e.message); });
 }
 </script>
