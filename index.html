@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GCUH Farewell — Live QR Scanner</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Arial, sans-serif; background: #121212; color: #fff; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 16px; }
+  h1 { color: #D4AF37; font-size: 20px; margin: 4px 0 2px; text-align: center; }
+  .sub { text-align: center; color: #ccc; font-size: 13px; margin-bottom: 14px; }
+  .card { background: #1e1e1e; border: 1px solid #6B0F24; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  label { font-size: 13px; color: #D4AF37; display: block; margin-bottom: 6px; }
+  input { width: 100%; padding: 12px; font-size: 18px; border-radius: 8px; border: 1px solid #555; background: #fff; color: #000; text-transform: uppercase; }
+  button { width: 100%; padding: 14px; font-size: 17px; font-weight: bold; border: 0; border-radius: 8px; cursor: pointer; margin-top: 10px; }
+  .gold { background: #D4AF37; color: #121212; }
+  .maroon { background: #6B0F24; color: #fff; }
+  .ghost { background: #333; color: #fff; }
+  #result { display: none; text-align: center; padding: 22px 14px; border-radius: 12px; margin-bottom: 12px; }
+  #result.valid { display: block; background: #0d7a2e; }
+  #result.used, #result.notfound { display: block; background: #b3261e; }
+  #result h2 { margin: 0 0 8px; font-size: 28px; }
+  #result p { margin: 0; font-size: 16px; }
+  #reader { width: 100%; border-radius: 8px; overflow: hidden; }
+  .stats { display: flex; gap: 8px; text-align: center; }
+  .stat { flex: 1; background: #1e1e1e; border: 1px solid #444; border-radius: 10px; padding: 10px 4px; }
+  .stat b { display: block; font-size: 24px; color: #D4AF37; }
+  .stat span { font-size: 12px; color: #ccc; }
+  .recent { font-size: 13px; color: #ddd; line-height: 1.7; }
+  .hidden { display: none; }
+  .hint { font-size: 12px; color: #aaa; margin-top: 8px; }
+  .warn { background: #3a2a00; border: 1px solid #D4AF37; color: #ffe9a8; border-radius: 8px; padding: 10px; font-size: 13px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GCUH FAREWELL &amp; QAWWALI NIGHT</h1>
+  <div class="sub">Live QR Scanner &bull; Mon 21 Dec 2026 &bull; Four Season Banquet B</div>
+
+  <div class="card" id="pinCard">
+    <label>Gate PIN (ask Salman — do not share it)</label>
+    <input id="pin" type="password" inputmode="numeric" placeholder="4-digit PIN" autocomplete="off">
+    <label style="margin-top:12px">Your name (gate staff)</label>
+    <input id="staff" type="text" placeholder="e.g. Salman" autocomplete="off" style="text-transform:none">
+    <button class="gold" onclick="unlock()">Unlock gate check</button>
+    <div class="hint">PIN is checked on the server. It is not saved anywhere except this phone's session.</div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="stats">
+      <div class="stat"><b id="stEntered">–</b><span>Entered</span></div>
+      <div class="stat"><b id="stRemaining">–</b><span>Remaining</span></div>
+      <div class="stat"><b id="stTotal">250</b><span>Total passes</span></div>
+    </div>
+    <div style="height:12px"></div>
+
+    <div id="result"><h2 id="resTitle"></h2><p id="resMsg"></p>
+      <button class="gold hidden" id="nextBtn" onclick="nextScan()">Scan next pass</button>
+      <div class="hint" id="autoNote" style="color:#d6f5dd"></div>
+    </div>
+
+    <div class="card">
+      <label>1 &mdash; Scan the QR on the pass (live camera)</label>
+      <div id="reader"></div>
+      <button class="maroon" id="scanBtn" onclick="startScan()">Start camera scan</button>
+      <button class="ghost hidden" id="stopBtn" onclick="stopScan()">Stop camera</button>
+      <div id="camMsg" class="warn hidden"></div>
+      <button class="gold" onclick="document.getElementById('qrPhoto').click()">Take a photo of the QR instead</button>
+      <input type="file" id="qrPhoto" accept="image/*" capture="environment" class="hidden" onchange="scanPhoto(this)">
+      <div class="hint">Point the camera at the QR in the right-hand stub. On a valid pass the camera restarts automatically for the next guest. If the camera will not start, allow camera permission for this page, or use the photo button (opens your phone's camera app).</div>
+    </div>
+
+    <div class="card">
+      <label>2 &mdash; Or type the serial (if QR is damaged)</label>
+      <input id="serial" placeholder="BSIT-001-UUK3J7" autocomplete="off">
+      <button class="gold" onclick="verifyManual()">Verify this pass</button>
+    </div>
+
+    <div class="card">
+      <label>Recent scans</label>
+      <div class="recent" id="recent">—</div>
+      <button class="ghost" onclick="refresh()">Refresh counts</button>
+    </div>
+
+    <div class="card">
+      <label>Organiser only — reset a pass after a test scan</label>
+      <input id="resetSerial" placeholder="BSIT-001-UUK3J7" autocomplete="off">
+      <button class="ghost" onclick="resetOne()">Reset this pass</button>
+      <div class="hint">Use this only for testing before the event. Every reset is written to the Log tab.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+var API = 'https://script.google.com/macros/s/AKfycbyCTkcE5NbGUHobsITIg7JaHlJappMLsFzPHjInSrqam7PBeqT-ikZNOsfCn4W9SchA/exec';
+var pin = '', staff = '', scanner = null, scanning = false, busy = false, autoTimer = null;
+
+function api(action, params) {
+  var q = new URLSearchParams(Object.assign({ action: action }, params || {}));
+  return fetch(API + '?' + q.toString()).then(function (r) { return r.json(); })
+    .catch(function () { throw new Error('Gate server not reachable. Check internet, or use the main gate app link.'); });
+}
+
+function unlock() {
+  pin = document.getElementById('pin').value.trim();
+  staff = document.getElementById('staff').value.trim() || 'gate';
+  if (!pin) { alert('Enter the gate PIN.'); return; }
+  api('checkPin', { pin: pin }).then(function (r) {
+    if (r && r.ok) {
+      document.getElementById('pinCard').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      refresh();
+    } else alert('Wrong PIN.');
+  }).catch(function (e) { alert(e.message); });
+}
+
+function showResult(r) {
+  var el = document.getElementById('result');
+  el.className = r.result === 'VALID' ? 'valid' : (r.result === 'ALREADY USED' || r.result === 'NOT FOUND' ? 'used' : 'notfound');
+  document.getElementById('resTitle').textContent = r.result === 'VALID' ? '✓ VALID — ALLOW ENTRY'
+    : r.result === 'ALREADY USED' ? '✕ ALREADY USED' : '✕ ' + r.result;
+  document.getElementById('resMsg').textContent = r.message || '';
+  document.getElementById('nextBtn').classList.remove('hidden');
+  el.style.display = 'block';
+  if (navigator.vibrate) { try { navigator.vibrate(r.result === 'VALID' ? 120 : [80, 60, 80]); } catch (e) {} }
+  if (r.result === 'VALID') {
+    document.getElementById('autoNote').textContent = 'Camera restarts automatically in 3 seconds for the next guest…';
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(function () { nextScan(); }, 3000);
+  } else {
+    document.getElementById('autoNote').textContent = '';
+  }
+  refresh();
+}
+
+function verify(value) {
+  if (busy) return; busy = true;
+  api('verify', { input: value, staff: staff, pin: pin }).then(function (r) {
+    busy = false; showResult(r);
+  }).catch(function (e) { busy = false; alert(e.message); });
+}
+
+function verifyManual() {
+  var v = document.getElementById('serial').value.trim();
+  if (!v) { alert('Type the serial first.'); return; }
+  verify(v);
+}
+
+function setScanButtons(running) {
+  document.getElementById('scanBtn').classList.toggle('hidden', running);
+  document.getElementById('stopBtn').classList.toggle('hidden', !running);
+}
+
+function startScan() {
+  document.getElementById('camMsg').classList.add('hidden');
+  if (scanning) return;
+  setScanButtons(true);
+  scanner = new Html5Qrcode('reader');
+  scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 250 },
+    function (text) {
+      if (busy) return;
+      stopScan();
+      document.getElementById('serial').value = text;
+      verify(text);
+    },
+    function () {}
+  ).then(function () { scanning = true; }).catch(function (e) {
+    scanning = false;
+    setScanButtons(false);
+    try { if (scanner) { scanner.clear(); } } catch (err) {}
+    scanner = null;
+    var m = document.getElementById('camMsg');
+    m.innerHTML = 'Camera could not start (' + e + '). Allow camera permission for this page and try again — or use the photo button below, which opens your phone&rsquo;s own camera app.';
+    m.classList.remove('hidden');
+  });
+}
+
+function stopScan() {
+  clearTimeout(autoTimer);
+  setScanButtons(false);
+  if (scanner && scanning) {
+    scanning = false;
+    try {
+      scanner.stop().then(function () { try { scanner.clear(); } catch (e) {} scanner = null; })
+        .catch(function () { try { scanner.clear(); } catch (e) {} scanner = null; });
+    } catch (e) { scanner = null; }
+  } else {
+    scanner = null;
+  }
+}
+
+function nextScan() {
+  clearTimeout(autoTimer);
+  document.getElementById('result').style.display = 'none';
+  document.getElementById('nextBtn').classList.add('hidden');
+  document.getElementById('autoNote').textContent = '';
+  document.getElementById('serial').value = '';
+  startScan();
+}
+
+function scanPhoto(input) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  var qr = new Html5Qrcode('reader');
+  qr.scanFile(file, true).then(function (text) {
+    document.getElementById('serial').value = text;
+    verify(text);
+  }).catch(function () {
+    alert('Could not read the QR from that photo. Try again closer, with the QR filling the frame, or type the serial.');
+  });
+  input.value = '';
+}
+
+function refresh() {
+  api('stats', {}).then(function (s) {
+    document.getElementById('stEntered').textContent = s.entered;
+    document.getElementById('stRemaining').textContent = s.remaining;
+    document.getElementById('stTotal').textContent = s.total;
+  }).catch(function () {});
+  api('recent', {}).then(function (list) {
+    document.getElementById('recent').innerHTML = (list && list.length)
+      ? list.map(function (x) { return x.time + ' — <b>' + x.serial + '</b> — ' + x.result; }).join('<br>')
+      : 'No scans yet.';
+  }).catch(function () {});
+}
+
+function resetOne() {
+  var v = document.getElementById('resetSerial').value.trim();
+  if (!v) { alert('Type the serial to reset.'); return; }
+  if (!confirm('Reset ' + v + ' so it can be used again?')) return;
+  api('reset', { serial: v, pin: pin }).then(function (r) { alert(r.message); refresh(); })
+    .catch(function (e) { alert(e.message); });
+}
+</script>
+</body>
+</html>
