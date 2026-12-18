@@ -101,6 +101,17 @@
   .statusbar .spacer{flex:1}
   .lockBtn{width:auto;min-height:40px;margin:0;padding:8px 14px;font-size:13.5px;border-radius:99px}
   button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+  /* In-app modal + toast (no browser popups) */
+  .overlay{position:fixed;inset:0;background:rgba(10,2,5,.72);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .overlay.show{display:flex}
+  .modal{background:var(--card2);border:1px solid var(--line);border-radius:20px;padding:24px 20px 18px;max-width:380px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+  .modal .mIcon{font-size:40px;line-height:1;margin-bottom:10px}
+  .modal h3{margin:0 0 8px;font-size:20px;color:var(--cream)}
+  .modal p{margin:0;font-size:15px;line-height:1.55;color:var(--muted)}
+  .modal .row{display:flex;gap:10px;margin-top:18px}
+  .modal .row button{margin-top:0;flex:1}
+  .toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translate(-50%,80px);background:#0f8a35;color:#fff;font-weight:700;font-size:15px;padding:14px 20px;border-radius:99px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:60;transition:transform .35s ease;max-width:92vw;text-align:center}
+  .toast.show{transform:translate(-50%,0)}
   @media (prefers-reduced-motion:reduce){ *{transition:none!important;scroll-behavior:auto!important} }
 </style>
 </head>
@@ -183,6 +194,19 @@
     </div>
   </div>
 
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <div class="modal">
+      <div class="mIcon" id="mIcon">ℹ️</div>
+      <h3 id="mTitle"></h3>
+      <p id="mMsg"></p>
+      <div class="row">
+        <button class="ghost hidden" id="mCancel">Cancel</button>
+        <button class="gold" id="mOk">OK</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <footer>
     Created By: <b>Muhammad Ibraheem</b><br>
     Event Managed By: <b>Salman Hyder &amp; His Team</b><br>
@@ -200,11 +224,51 @@ function api(action, params) {
     .catch(function () { throw new Error('Gate server not reachable. Check internet, or use the main gate app link.'); });
 }
 
+function showModal(icon, title, msg) {
+  return new Promise(function (resolve) {
+    document.getElementById('mIcon').textContent = icon;
+    document.getElementById('mTitle').textContent = title;
+    document.getElementById('mMsg').textContent = msg;
+    document.getElementById('mCancel').classList.add('hidden');
+    var ok = document.getElementById('mOk');
+    ok.textContent = 'OK';
+    document.getElementById('overlay').classList.add('show');
+    ok.focus();
+    ok.onclick = function () {
+      document.getElementById('overlay').classList.remove('show');
+      resolve(true);
+    };
+  });
+}
+function showConfirm(icon, title, msg, okText) {
+  return new Promise(function (resolve) {
+    document.getElementById('mIcon').textContent = icon;
+    document.getElementById('mTitle').textContent = title;
+    document.getElementById('mMsg').textContent = msg;
+    var cancel = document.getElementById('mCancel');
+    cancel.classList.remove('hidden');
+    var ok = document.getElementById('mOk');
+    ok.textContent = okText || 'Yes';
+    document.getElementById('overlay').classList.add('show');
+    ok.focus();
+    ok.onclick = function () { document.getElementById('overlay').classList.remove('show'); resolve(true); };
+    cancel.onclick = function () { document.getElementById('overlay').classList.remove('show'); resolve(false); };
+  });
+}
+var toastTimer = null;
+function showToast(msg) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove('show'); }, 3200);
+}
+
 function unlock() {
   user = document.getElementById('gateUser').value.trim();
   pin = document.getElementById('pin').value.trim();
   staff = document.getElementById('staff').value.trim() || 'gate';
-  if (!user || !pin) { alert('Enter the gate username and PIN.'); return; }
+  if (!user || !pin) { showModal('🔐', 'Gate Login', 'Enter the gate username and PIN.'); return; }
   var btn = document.getElementById('unlockBtn');
   btn.disabled = true; btn.textContent = 'Checking…';
   api('checkPin', { user: user, pin: pin }).then(function (r) {
@@ -217,10 +281,10 @@ function unlock() {
       clearInterval(window._warm);
       window._warm = setInterval(function () { if (!busy) refresh(); }, 45000);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else alert('Wrong username or PIN.');
+    } else showModal('✕', 'Wrong Login', 'Wrong username or PIN. Ask Salman for the correct gate login.');
   }).catch(function (e) {
     btn.disabled = false; btn.textContent = 'Unlock Gate Check';
-    alert(e.message);
+    showModal('📶', 'Connection Problem', e.message);
   });
 }
 
@@ -269,13 +333,13 @@ function verify(value) {
   }).catch(function (e) {
     busy = false;
     el.style.display = 'none';
-    alert(e.message);
+    showModal('📶', 'Connection Problem', e.message);
   });
 }
 
 function verifyManual() {
   var v = document.getElementById('serial').value.trim();
-  if (!v) { alert('Type the serial first.'); return; }
+  if (!v) { showModal('🎫', 'Serial Missing', 'Type the serial first, or scan the QR on the pass.'); return; }
   verify(v);
 }
 
@@ -339,7 +403,7 @@ function scanPhoto(input) {
     document.getElementById('serial').value = text;
     verify(text);
   }).catch(function () {
-    alert('Could not read the QR from that photo. Try again closer, with the QR filling the frame, or type the serial.');
+    showModal('📷', 'QR Not Read', 'Could not read the QR from that photo. Try again closer, with the QR filling the frame, or type the serial.');
   });
   input.value = '';
 }
@@ -354,7 +418,11 @@ function refresh() {
   }).catch(function () {});
   api('recent', {}).then(function (list) {
     document.getElementById('recent').innerHTML = (list && list.length)
-      ? list.map(function (x) { return x.time + ' — <b>' + x.serial + '</b> — ' + x.result; }).join('<br>')
+      ? list.map(function (x) {
+          var d = new Date(x.time);
+          var t = isNaN(d) ? x.time : d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+          return t + ' — <b>' + x.serial + '</b> — ' + x.result;
+        }).join('<br>')
       : 'No scans yet.';
   }).catch(function () {});
 }
@@ -378,11 +446,17 @@ window.addEventListener('offline', netStatus);
 netStatus();
 
 function resetOne() {
-  var v = document.getElementById('resetSerial').value.trim();
-  if (!v) { alert('Type the serial to reset.'); return; }
-  if (!confirm('Reset ' + v + ' so it can be used again?')) return;
-  api('reset', { serial: v, user: user, pin: pin }).then(function (r) { alert(r.message); refresh(); })
-    .catch(function (e) { alert(e.message); });
+  var v = document.getElementById('resetSerial').value.trim().toUpperCase();
+  if (!v) { showModal('🎫', 'Serial Missing', 'Type the serial of the pass you want to reset.'); return; }
+  showConfirm('↩️', 'Reset This Pass?', v + ' will become usable again. Only do this for test scans before the event.', 'Reset Pass')
+    .then(function (yes) {
+      if (!yes) return;
+      api('reset', { serial: v, user: user, pin: pin }).then(function (r) {
+        if (r.result === 'RESET') showToast('✓ ' + v + ' reset — usable again');
+        else showModal('✕', 'Not Reset', r.message);
+        refresh();
+      }).catch(function (e) { showModal('📶', 'Connection Problem', e.message); });
+    });
 }
 </script>
 </body>
