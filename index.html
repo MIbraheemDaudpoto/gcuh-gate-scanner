@@ -220,8 +220,17 @@ var pin = '', user = '', staff = '', scanner = null, scanning = false, busy = fa
 
 function api(action, params) {
   var q = new URLSearchParams(Object.assign({ action: action }, params || {}));
-  return fetch(API + '?' + q.toString()).then(function (r) { return r.json(); })
-    .catch(function () { throw new Error('Gate server not reachable. Check internet, or use the main gate app link.'); });
+  var ctrl = ('AbortController' in window) ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 25000) : null;
+  return fetch(API + '?' + q.toString(), ctrl ? { signal: ctrl.signal } : {})
+    .then(function (r) { clearTimeout(timer); return r.json(); })
+    .catch(function (e) {
+      clearTimeout(timer);
+      if (e && e.name === 'AbortError') {
+        throw new Error('Server took too long. The pass may already be marked entered — check Recent Scans below before scanning the same pass again.');
+      }
+      throw new Error('Gate server not reachable. Check internet, or use the main gate app link.');
+    });
 }
 
 function showModal(icon, title, msg) {
@@ -279,7 +288,7 @@ function unlock() {
       document.getElementById('staffPill').textContent = '👤 ' + staff;
       refresh();
       clearInterval(window._warm);
-      window._warm = setInterval(function () { if (!busy) refresh(); }, 45000);
+      window._warm = setInterval(function () { if (!busy) refresh(); }, 15000);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else showModal('✕', 'Wrong Login', 'Wrong username or PIN. Ask Salman for the correct gate login.');
   }).catch(function (e) {
