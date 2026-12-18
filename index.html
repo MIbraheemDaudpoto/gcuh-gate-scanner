@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2a0a12">
 <title>GCUH Farewell — Gate Scanner</title>
+<link rel="preconnect" href="https://script.google.com">
+<link rel="dns-prefetch" href="https://script.google.com">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
   :root{
@@ -67,6 +69,7 @@
   #result{display:none;text-align:center;padding:26px 16px 18px;border-radius:var(--radius);margin-bottom:14px}
   #result.valid{display:block;background:linear-gradient(180deg,#0f8a35,var(--green))}
   #result.used,#result.notfound{display:block;background:linear-gradient(180deg,#c62f27,var(--red))}
+  #result.checking{display:block;background:linear-gradient(180deg,#4a3a08,#3a2c05);border:1px solid var(--gold)}
   #result .icon{font-size:52px;line-height:1;margin-bottom:6px}
   #result h2{margin:0 0 8px;font-size:27px;letter-spacing:.3px}
   #result p{margin:0;font-size:16px;line-height:1.5}
@@ -211,6 +214,8 @@ function unlock() {
       document.getElementById('app').classList.remove('hidden');
       document.getElementById('staffPill').textContent = '👤 ' + staff;
       refresh();
+      clearInterval(window._warm);
+      window._warm = setInterval(function () { if (!busy) refresh(); }, 45000);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else alert('Wrong username or PIN.');
   }).catch(function (e) {
@@ -232,7 +237,7 @@ function showResult(r) {
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   if (navigator.vibrate) { try { navigator.vibrate(valid ? 120 : [80, 60, 80]); } catch (e) {} }
   if (valid) {
-    var left = 3, note = document.getElementById('autoNote');
+    var left = 5, note = document.getElementById('autoNote');
     note.textContent = 'Camera restarts in ' + left + ' seconds for the next guest…';
     clearTimeout(autoTimer);
     (function tick() {
@@ -250,9 +255,22 @@ function showResult(r) {
 
 function verify(value) {
   if (busy) return; busy = true;
+  var el = document.getElementById('result');
+  el.className = 'checking';
+  document.getElementById('resIcon').textContent = '⏳';
+  document.getElementById('resTitle').textContent = 'VERIFYING…';
+  document.getElementById('resMsg').textContent = 'Checking this pass on the server, one moment.';
+  document.getElementById('nextBtn').classList.add('hidden');
+  document.getElementById('autoNote').textContent = '';
+  el.style.display = 'block';
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   api('verify', { input: value, staff: staff, user: user, pin: pin }).then(function (r) {
     busy = false; showResult(r);
-  }).catch(function (e) { busy = false; alert(e.message); });
+  }).catch(function (e) {
+    busy = false;
+    el.style.display = 'none';
+    alert(e.message);
+  });
 }
 
 function verifyManual() {
